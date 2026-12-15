@@ -115,8 +115,15 @@ module dispatcher #(
             core_start <= '0;
             for (int i = 0; i < NUM_CORES; i++)
                 core_block_id[i] <= 0;
-        end else if ((start || running) && !finished) begin
+        end else if (start && !running) begin
+            // new launch rearms dispatcher without reset
+            // dispatch waits one cycle so kernel_config reflects this launch not previous one
             running <= 1;
+            finished <= 0;
+            blocks_dispatched <= 0;
+            blocks_finished <= 0;
+            core_start <= '0;
+        end else if (running) begin
             cores_in_use <= (cores_in_use & ~cores_just_finished) | newly_dispatched_cores;
             blocks_dispatched <= next_blocks_dispatched;
             core_block_id <= next_core_block_id;

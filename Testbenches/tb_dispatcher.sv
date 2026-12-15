@@ -108,10 +108,11 @@ module tb_dispatcher;
         core_done = '0;
         kernel_config.num_blocks = 10;
 
-        // Pulse start for 1 cycle
+        // Pulse start for 1 cycle; dispatch happens on the following cycle
         start = 1;
         @(posedge clk);
         start = 0;
+        @(posedge clk);
         #1;
 
         // Wave 1: blocks 0..3 on cores 0..3
@@ -170,6 +171,7 @@ module tb_dispatcher;
         start = 1;
         @(posedge clk);
         start = 0;
+        @(posedge clk);
         #1;
 
         // 4 blocks dispatched (0..3 on cores 0..3)
@@ -196,6 +198,80 @@ module tb_dispatcher;
     endtask
 
     // -------------------------------------------------------------------------
+    // Test Task 5: Relaunch Without Reset
+    // -------------------------------------------------------------------------
+    // A second start after finished must clear finished, restart block
+    // numbering at 0, and honor the new num_blocks.
+    // Negedge-driven one-cycle pulses: each is sampled by exactly one posedge,
+    // so cycle-exact checks below don't depend on same-timestep ordering.
+    task pulse_start();
+        @(negedge clk);
+        start = 1;
+        @(negedge clk);
+        start = 0;
+    endtask
+
+    // Waits out the core_start cycle first: the dispatcher ignores core_done
+    // on a core in the same cycle it is being started.
+    task pulse_core_done(input logic [NUM_CORES-1:0] mask);
+        @(negedge clk);
+        @(negedge clk);
+        core_done = mask;
+        @(negedge clk);
+        core_done = '0;
+    endtask
+
+    task test_relaunch_without_reset();
+        $display("\n--- Testing Relaunch Without Reset (2 blocks -> 3 blocks) ---");
+        apply_reset(clk, reset);
+        start = 0;
+        core_done = '0;
+        kernel_config.num_blocks = 2;
+
+        pulse_start();                  // start sampled: rearm only
+        @(posedge clk); #1;             // first dispatch cycle
+        check_true("Dispatcher", "Relaunch_first_cores_in_use", cores_in_use == 4'b0011);
+
+        pulse_core_done(4'b0011);
+        check_true("Dispatcher", "Relaunch_first_finished", finished == 1);
+
+        // Second launch, no reset
+        kernel_config.num_blocks = 3;
+        pulse_start();
+        check_true("Dispatcher", "Relaunch_finished_cleared_on_start", finished == 0);
+        @(posedge clk); #1;
+        check_true("Dispatcher", "Relaunch_second_cores_in_use", cores_in_use == 4'b0111);
+        check_true("Dispatcher", "Relaunch_second_core0_block0", core_block_id[0] == 0);
+        check_true("Dispatcher", "Relaunch_second_core2_block2", core_block_id[2] == 2);
+
+        pulse_core_done(4'b0111);
+        check_true("Dispatcher", "Relaunch_second_finished", finished == 1);
+        check_true("Dispatcher", "Relaunch_second_cores_cleared", cores_in_use == 4'b0000);
+    endtask
+
+    // -------------------------------------------------------------------------
+    // Test Task 6: Start Cycle Ignores Stale Config
+    // -------------------------------------------------------------------------
+    // In gpu.sv the config register latches on the same edge as start, so the
+    // dispatcher must not dispatch using whatever config it sees in that cycle.
+    task test_start_cycle_ignores_stale_config();
+        $display("\n--- Testing Start Cycle Ignores Stale Config ---");
+        apply_reset(clk, reset);
+        start = 0;
+        core_done = '0;
+        kernel_config.num_blocks = 4; // stale value visible during the start edge
+
+        pulse_start();
+        kernel_config.num_blocks = 1; // real value, as gpu.sv's register now holds
+        check_true("Dispatcher", "StaleCfg_no_dispatch_on_start_edge", cores_in_use == 4'b0000);
+        @(posedge clk); #1;
+        check_true("Dispatcher", "StaleCfg_only_one_block", cores_in_use == 4'b0001);
+
+        pulse_core_done(4'b0001);
+        check_true("Dispatcher", "StaleCfg_finished", finished == 1);
+    endtask
+
+    // -------------------------------------------------------------------------
     // Main Initial Block
     // -------------------------------------------------------------------------
     initial begin
@@ -205,6 +281,8 @@ module tb_dispatcher;
         test_parallel_dispatch();
         test_multi_wave_dispatch();
         test_out_of_order_completion();
+        test_relaunch_without_reset();
+        test_start_cycle_ignores_stale_config();
 
         tb_common_pkg::report_summary();
         $finish;
