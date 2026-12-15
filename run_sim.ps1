@@ -4,6 +4,7 @@
 #   .\run_sim.ps1 tb_mem_controller     # run specific test
 #   .\run_sim.ps1 --parallel (or -p)    # run all tests concurrently
 #   .\run_sim.ps1 --list (or -l)        # show available test names
+#   .\run_sim.ps1 tb_gpu -BuildRoot "$env:TEMP\littlegpu_sim"   # build outside OneDrive
 [CmdletBinding()]
 param(
     [Parameter(ValueFromRemainingArguments = $true)]
@@ -11,7 +12,8 @@ param(
     [Alias('p')]
     [switch]$Parallel,
     [Alias('l')]
-    [switch]$List
+    [switch]$List,
+    [string]$BuildRoot
 )
 
 # Normalize POSIX-style flags (--parallel, --list, -p, -l) if passed as remaining args
@@ -26,6 +28,7 @@ foreach ($t in $Tests) {
 $Tests = $cleanTests
 
 $candidates = @(
+    'C:\AMDDesignTools\2025.2\Vivado\bin',
     'G:\Xilinx\2025.1\Vivado\bin',
     'C:\Xilinx\2025.1\Vivado\bin'
 )
@@ -49,6 +52,7 @@ $forwardArgs = @{}
 if ($Parallel) { $forwardArgs['Parallel'] = $true }
 if ($List)     { $forwardArgs['List'] = $true }
 if ($Tests)    { $forwardArgs['Tests'] = $Tests }
+if ($BuildRoot) { $forwardArgs['BuildRoot'] = $BuildRoot }
 
 & (Join-Path $PSScriptRoot 'run_tests.ps1') @forwardArgs
 exit $LASTEXITCODE

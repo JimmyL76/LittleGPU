@@ -24,6 +24,11 @@
 .PARAMETER List
     Print the discovered test names and exit. Aliases: -l, --list.
 
+.PARAMETER BuildRoot
+    Optional directory for per-test build/log folders. Defaults to .sim\ next
+    to this script. Point it outside OneDrive (e.g. "$env:TEMP\littlegpu_sim")
+    if sync locks make xelab fail with "Could not remove the obj directory".
+
 .EXAMPLE
     .\run_tests.ps1                       # run all tests, sequentially
     .\run_tests.ps1 tb_alu tb_lsu         # run two specific tests
@@ -38,7 +43,8 @@ param(
     [Alias('p')]
     [switch]$Parallel,
     [Alias('l')]
-    [switch]$List
+    [switch]$List,
+    [string]$BuildRoot
 )
 
 # Normalize POSIX-style flags (--parallel, --list, -p, -l) if passed as remaining args
@@ -57,7 +63,7 @@ $ErrorActionPreference = 'Stop'
 $root      = $PSScriptRoot
 $srcDir    = Join-Path $root 'Src'
 $tbDir     = Join-Path $root 'Testbenches'
-$buildRoot = Join-Path $root '.sim'
+$buildRoot = if ($BuildRoot) { $BuildRoot } else { Join-Path $root '.sim' }
 
 # --- Compile order: packages first -----------------------------------------
 # common_pkg (Src\common.sv) and tb_common_pkg (Testbenches\tb_common.sv) must
