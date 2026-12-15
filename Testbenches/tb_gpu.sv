@@ -92,7 +92,8 @@ module tb_gpu;
                 .ready(instr_mem_ready[ch]),
                 .resp_valid(instr_mem_resp_valid[ch]),
                 .resp_ready(instr_mem_resp_ready[ch]),
-                .rdata(instr_mem_resp_data[ch])
+                .rdata(instr_mem_resp_data[ch]),
+                .resp_tag() // gpu memory interface carries no tag so response tag is unused
             );
         end
 
@@ -112,7 +113,10 @@ module tb_gpu;
                 .ready(data_mem_ready[ch]),
                 .resp_valid(data_mem_resp_valid[ch]),
                 .resp_ready(data_mem_resp_ready[ch]),
-                .rdata(data_mem_resp_data[ch])
+                .rdata(data_mem_resp_data[ch]),
+                // gpu memory interface carries no tag so tag is tied off and response tag is unused
+                .tag('0),
+                .resp_tag()
             );
         end
     endgenerate
@@ -754,6 +758,130 @@ module tb_gpu;
     endtask
 
     // -------------------------------------------------------------------------
+    // Launch control helpers
+    // -------------------------------------------------------------------------
+    // Waits for kernel_done with a bounded timeout so a launch bug fails the
+    // check instead of hanging the whole run on the watchdog.
+    task automatic wait_kernel_done(input int timeout_cycles, output bit done_seen);
+        done_seen = 0;
+        for (int c = 0; c < timeout_cycles; c++) begin
+            @(posedge clk);
+            if (kernel_done) begin
+                done_seen = 1;
+                break;
+            end
+        end
+    endtask
+
+    // Drives on negedge so the one-cycle pulse is sampled by exactly one
+    // posedge, with no same-timestep race against the DUT's always_ff.
+    task automatic pulse_kernel_start();
+        @(negedge clk);
+        kernel_start = 1;
+        @(negedge clk);
+        kernel_start = 0;
+    endtask
+
+    // Each block writes (block_id + 100) to word[block_id], so extra or
+    // missing blocks show up directly in memory.
+    task automatic preload_block_marker_kernel();
+        // ADDI_S x1, x0, -1    // enable all 32 lanes
+        // SLLI_V x4, x2, 2     // addr = block_id * 4
+        // ADDI_V x5, x2, 100   // val  = block_id + 100
+        // SW_V   x5, 0(x4)     // mem[block_id] = val (all lanes same addr/data)
+        // HALT
+        preload_instruction(0,  tb_common_pkg::encode_instr("ADDI_S", .rd(1), .rs1(0), .imm(-1)));
+        preload_instruction(4,  tb_common_pkg::encode_instr("SLLI_V", .rd(4), .rs1(2), .imm(2)));
+        preload_instruction(8,  tb_common_pkg::encode_instr("ADDI_V", .rd(5), .rs1(2), .imm(100)));
+        preload_instruction(12, tb_common_pkg::encode_instr("SW_V",   .rs1(4), .rs2(5), .imm(0)));
+        preload_instruction(16, 32'h00000000); // HALT
+    endtask
+
+    // -------------------------------------------------------------------------
+    // Launch Test 1: new launch after reset must use the new num_blocks
+    // -------------------------------------------------------------------------
+    // Runs a 4-block kernel, resets, then runs the same kernel with 1 block.
+    // Only word[0] may be written by the second launch.
+    task automatic test_launch_uses_new_config_after_reset();
+        bit done_seen;
+        $display("\n--- Testing Launch After Reset Uses New Config (4 blocks -> 1 block) ---");
+
+        apply_reset(clk, reset);
+        kernel_start = 0;
+        preload_block_marker_kernel();
+        for (int b = 0; b < 8; b++) load_data_word(b * 4, 0);
+
+        kernel_config.num_blocks = 4;
+        kernel_config.num_warps_per_block = 1;
+        kernel_config.base_instr_addr = 0;
+        kernel_config.base_data_addr = 0;
+        pulse_kernel_start();
+        wait_kernel_done(2000, done_seen);
+        check_true("Launch", "FirstLaunch_4blk_done", done_seen);
+        repeat (10) @(posedge clk);
+
+        apply_reset(clk, reset);
+        kernel_start = 0;
+        for (int b = 0; b < 8; b++) load_data_word(b * 4, 0);
+
+        kernel_config.num_blocks = 1;
+        pulse_kernel_start();
+        wait_kernel_done(2000, done_seen);
+        check_true("Launch", "SecondLaunch_1blk_done", done_seen);
+        repeat (10) @(posedge clk);
+        #1;
+
+        verify_data_word(0, 100, "SecondLaunch_block0_written");
+        for (int b = 1; b < 4; b++)
+            verify_data_word(b * 4, 0, $sformatf("SecondLaunch_block%0d_not_run", b));
+    endtask
+
+    // -------------------------------------------------------------------------
+    // Launch Test 2: back-to-back launches without reset
+    // -------------------------------------------------------------------------
+    // A host (AXI slave, CPU) launches kernels repeatedly without resetting
+    // the GPU. kernel_done must drop after the new start and rise again only
+    // when the new kernel completes.
+    task automatic test_relaunch_without_reset();
+        bit done_seen;
+        bit done_dropped;
+        $display("\n--- Testing Back-to-Back Launch Without Reset (2 blocks -> 3 blocks) ---");
+
+        apply_reset(clk, reset);
+        kernel_start = 0;
+        preload_block_marker_kernel();
+        for (int b = 0; b < 8; b++) load_data_word(b * 4, 0);
+
+        kernel_config.num_blocks = 2;
+        kernel_config.num_warps_per_block = 1;
+        kernel_config.base_instr_addr = 0;
+        kernel_config.base_data_addr = 0;
+        pulse_kernel_start();
+        wait_kernel_done(2000, done_seen);
+        check_true("Relaunch", "FirstLaunch_2blk_done", done_seen);
+        repeat (10) @(posedge clk);
+        #1;
+        verify_data_word(4, 101, "FirstLaunch_block1_written");
+        verify_data_word(8, 0,   "FirstLaunch_block2_not_run");
+
+        // Relaunch with more blocks, no reset in between
+        for (int b = 0; b < 8; b++) load_data_word(b * 4, 0);
+        kernel_config.num_blocks = 3;
+        pulse_kernel_start();
+        #1;
+        done_dropped = !kernel_done;
+        check_true("Relaunch", "SecondLaunch_done_drops_after_start", done_dropped);
+
+        wait_kernel_done(2000, done_seen);
+        check_true("Relaunch", "SecondLaunch_3blk_done", done_seen);
+        repeat (10) @(posedge clk);
+        #1;
+        for (int b = 0; b < 3; b++)
+            verify_data_word(b * 4, 100 + b, $sformatf("SecondLaunch_block%0d_written", b));
+        verify_data_word(12, 0, "SecondLaunch_block3_not_run");
+    endtask
+
+    // -------------------------------------------------------------------------
     // Main Initial Block
     // -------------------------------------------------------------------------
     initial begin
@@ -773,6 +901,10 @@ module tb_gpu;
         test_saxpy_kernel();
         test_vector_reduction_kernel();
         test_gemm_kernel();
+
+        // Phase 3: Launch control (host-driven relaunch semantics)
+        test_launch_uses_new_config_after_reset();
+        test_relaunch_without_reset();
 
         tb_common_pkg::report_summary();
         $finish;

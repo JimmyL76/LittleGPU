@@ -168,6 +168,7 @@ module gpu #(
         .req_resp_valid(fetcher_mem_resp_valid), // tells user when mem access is done
         .req_resp_ready(fetcher_mem_resp_ready),
         .req_resp_data(fetcher_mem_resp_data),
+        .req_resp_tag(), // fetcher request tags are tied to zero so response tag is unused
         // mem interface
         .mem_ready(instr_mem_ready), // mem tells controller channel is ready for usage
         .mem_valid(instr_mem_valid),
