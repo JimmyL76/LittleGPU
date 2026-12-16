@@ -36,7 +36,7 @@
     .\run_tests.ps1 --list                # show available test names (or -l, -list)
 #>
 
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$Tests,

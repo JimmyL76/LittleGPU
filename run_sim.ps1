@@ -5,7 +5,7 @@
 #   .\run_sim.ps1 --parallel (or -p)    # run all tests concurrently
 #   .\run_sim.ps1 --list (or -l)        # show available test names
 #   .\run_sim.ps1 tb_gpu -BuildRoot "$env:TEMP\littlegpu_sim"   # build outside OneDrive
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$Tests,
