@@ -286,6 +286,11 @@ private:
             } else {
                 throw std::runtime_error("Does not match offset(base) syntax");
             }
+            // a store has no rd, its first operand is the data register and goes in rs2
+            if (info.type == S) {
+                rs2 = rd;
+                rd = 0;
+            }
         } else if (info.type == B) {
             if (operands.size() != 3) throw std::runtime_error("Requires 3 operands");
             rs1 = parseRegs(operands[0]);
