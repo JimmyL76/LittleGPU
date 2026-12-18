@@ -63,7 +63,8 @@ module axil_gpu_ctrl #(
     output kernel_config_t kernel_config,
     output logic           kernel_start, // one cycle pulse
     input  logic           kernel_done,
-    output logic           irq
+    output logic           irq,
+    output logic           busy // high from START until kernel_done, same as STATUS.BUSY
     );
 
     localparam logic [1:0] RESP_OKAY   = 2'b00;
@@ -100,7 +101,8 @@ module axil_gpu_ctrl #(
     assign kernel_config.num_warps_per_block = num_warps_q;
     assign kernel_config.base_instr_addr     = base_instr_q;
     assign kernel_config.base_data_addr      = base_data_q;
-    assign irq = done_q;
+    assign irq  = done_q;
+    assign busy = busy_q;
 
     // byte-strobe merge for rw registers
     function automatic logic [31:0] apply_wstrb(input logic [31:0] old_val, input logic [31:0] new_val,
