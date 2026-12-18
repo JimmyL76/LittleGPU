@@ -59,6 +59,7 @@ private:
         instrs.emplace("sra", instrInfo(R, 5, 32));
         instrs.emplace("slt", instrInfo(R, 2));
         instrs.emplace("sltu", instrInfo(R, 3));
+        instrs.emplace("mul", instrInfo(R, 0, 1)); // RV32M mul, s.mul is the scalar variant through the s. prefix
 
         instrs.emplace("addi", instrInfo(I_AR, 0));
         instrs.emplace("xori", instrInfo(I_AR, 4));
