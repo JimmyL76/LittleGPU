@@ -26,6 +26,7 @@ module tb_decoder;
     logic RS2Mux;
     logic Finish;
     logic [4:0] RS1Addr, RS2Addr, RDAddr;
+    logic [1:0] add_s_scalar;
     data_t IMM;
     
     // Instantiate DUT
@@ -137,6 +138,38 @@ module tb_decoder;
         @(posedge clk); 
         compare_bit("R-SLTU ALUK", ALUK, 4'h8, "SLT");
         compare_bit("R-SLTU Usign", Usign, 1'b1, "unsigned");
+
+        // MUL x1, x2, x3: opcode 0x33, funct3 0, funct7 1, ALUK 10
+        instr = encode_instr(.instr_type("MUL_V"), .rd(1), .rs1(2), .rs2(3));
+        @(posedge clk);
+        compare_bit("R-MUL ALUK", ALUK, 4'hA, "MUL");
+        compare_bit("R-MUL Scalar", Scalar, 2'b00, "vector");
+        compare_bit("R-MUL LdReg", LdReg, 1'b1, "writes rd");
+        compare_bit("R-MUL RS2Mux", RS2Mux, 1'b0, "uses rs2 register");
+        compare_bit("R-MUL DMemEN", DMemEN, 1'b0, "no memory access");
+        compare_data("R-MUL RS1Addr", RS1Addr, 5'd2);
+        compare_data("R-MUL RS2Addr", RS2Addr, 5'd3);
+        compare_data("R-MUL RDAddr", RDAddr, 5'd1);
+
+        // the scalar variant differs from the vector one only in opcode bit 6
+        instr = encode_instr(.instr_type("ADD_S"), .rd(1), .rs1(2), .rs2(3));
+        @(posedge clk);
+        add_s_scalar = Scalar;
+        instr = encode_instr(.instr_type("MUL_S"), .rd(4), .rs1(5), .rs2(6));
+        @(posedge clk);
+        compare_bit("R-MUL_S ALUK", ALUK, 4'hA, "MUL");
+        compare_bit("R-MUL_S Scalar matches ADD_S", Scalar, add_s_scalar, "same scalar flag as add");
+        compare_bit("R-MUL_S Scalar is not vector", (Scalar != 2'b00), 1'b1, "scalar");
+        compare_data("R-MUL_S RDAddr", RDAddr, 5'd4);
+
+        // an I-type instruction whose immediate bits [11:5] equal 1 has the same bit pattern in the
+        // funct7 field as mul. it must stay an add, because only R-type instructions look at funct7
+        instr = encode_instr(.instr_type("ADDI_V"), .rd(1), .rs1(2), .imm(32));
+        @(posedge clk);
+        compare_bit("I-ADDI imm 32 stays ADD", ALUK, 4'h0, "ADD not MUL");
+        instr = encode_instr(.instr_type("ADDI_S"), .rd(1), .rs1(2), .imm(32));
+        @(posedge clk);
+        compare_bit("I-ADDI_S imm 32 stays ADD", ALUK, 4'h0, "ADD not MUL");
         
         //===========================================
         // I-TYPE ARITHMETIC INSTRUCTIONS

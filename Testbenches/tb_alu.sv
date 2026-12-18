@@ -84,6 +84,7 @@ module tb_alu;
         test_comparison_operations();
         test_branch_comparisons();
         test_mux_selection();
+        test_multiply();
         test_edge_cases();
         
         // Report results
@@ -517,6 +518,74 @@ module tb_alu;
     //========================================
     // Test Task: Edge Cases
     //========================================
+    //========================================
+    // Test Task: Multiply (ALUK = 10)
+    //========================================
+    task test_multiply();
+        $display("\n--- Testing Multiply (ALUK = 10) ---");
+
+        RS1Mux = 0;
+        RS2Mux = 0;
+        IsBR_J = 0;
+        Usign = 0;
+        ALUK = 10;
+
+        // expected values are the low 32 bits of the exact product, worked out by hand
+        rs1 = 32'h00000000; rs2 = 32'h00003039; @(posedge clk);
+        compare_data("MUL_Zero_Times_12345", alu_out, 32'h00000000);
+
+        rs1 = 32'h00000001; rs2 = 32'h7FFFFFFF; @(posedge clk);
+        compare_data("MUL_One_Times_Max", alu_out, 32'h7FFFFFFF);
+
+        rs1 = 32'hFFFFFFFF; rs2 = 32'hFFFFFFFF; @(posedge clk);
+        compare_data("MUL_MinusOne_Squared", alu_out, 32'h00000001);
+
+        rs1 = 32'hFFFFFFFF; rs2 = 32'h00000005; @(posedge clk);
+        compare_data("MUL_MinusOne_Times_5", alu_out, 32'hFFFFFFFB);
+
+        rs1 = 32'h7FFFFFFF; rs2 = 32'h7FFFFFFF; @(posedge clk);
+        compare_data("MUL_Max_Squared_Wraps_To_1", alu_out, 32'h00000001);
+
+        rs1 = 32'h80000000; rs2 = 32'h80000000; @(posedge clk);
+        compare_data("MUL_Min_Squared_Wraps_To_0", alu_out, 32'h00000000);
+
+        rs1 = 32'h80000000; rs2 = 32'hFFFFFFFF; @(posedge clk);
+        compare_data("MUL_Min_Times_MinusOne", alu_out, 32'h80000000);
+
+        rs1 = 32'h12345678; rs2 = 32'h9ABCDEF0; @(posedge clk);
+        compare_data("MUL_Mixed_Pattern", alu_out, 32'h242D2080);
+
+        rs1 = 32'h0000FFFF; rs2 = 32'h0000FFFF; @(posedge clk);
+        compare_data("MUL_0xFFFF_Squared", alu_out, 32'hFFFE0001);
+
+        rs1 = 32'h00010000; rs2 = 32'h00010000; @(posedge clk);
+        compare_data("MUL_65536_Squared_Wraps_To_0", alu_out, 32'h00000000);
+
+        rs1 = 32'hFFFFFFF9; rs2 = 32'h00000006; @(posedge clk);
+        compare_data("MUL_MinusSeven_Times_6", alu_out, 32'hFFFFFFD6);
+
+        rs1 = 32'd100000; rs2 = 32'd100000; @(posedge clk);
+        compare_data("MUL_100000_Squared", alu_out, 32'h540BE400);
+
+        // the low half of a product is the same for signed and unsigned operands,
+        // so the Usign flag must not change the result
+        Usign = 1;
+        rs1 = 32'hFFFFFFF9; rs2 = 32'h00000006; @(posedge clk);
+        compare_data("MUL_Ignores_Usign", alu_out, 32'hFFFFFFD6);
+        Usign = 0;
+
+        // immediate operand path
+        RS2Mux = 1;
+        rs1 = 32'd7; imm = 32'd5; @(posedge clk);
+        compare_data("MUL_With_Immediate_Operand", alu_out, 32'd35);
+        RS2Mux = 0;
+
+        // pc operand path
+        RS1Mux = 1;
+        pc = 32'd6; rs2 = 32'd7; @(posedge clk);
+        compare_data("MUL_With_PC_Operand", alu_out, 32'd42);
+        RS1Mux = 0;
+    endtask
     task test_edge_cases();
         $display("\n--- Testing Edge Cases ---");
         

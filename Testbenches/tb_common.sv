@@ -186,6 +186,12 @@ package tb_common_pkg;
                 funct3 = 3'b000; funct7 = 7'b0100000;
                 return {funct7, rs2, rs1, funct3, rd, opcode};
             end
+            // RV32M mul, low 32 bits of rs1 * rs2. same funct7 and funct3 as the standard encoding
+            "MUL", "MUL_V", "MUL_S": begin
+                opcode = (instr_type == "MUL_S") ? 7'h73 : 7'h33;
+                funct3 = 3'b000; funct7 = 7'b0000001;
+                return {funct7, rs2, rs1, funct3, rd, opcode};
+            end
             "SLL", "SLL_V", "SLL_S": begin
                 opcode = (instr_type == "SLL_S") ? 7'h73 : 7'h33;
                 funct3 = 3'b001; funct7 = 7'b0000000;

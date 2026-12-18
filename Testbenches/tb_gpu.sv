@@ -882,6 +882,72 @@ module tb_gpu;
     endtask
 
     // -------------------------------------------------------------------------
+    // MUL: vector lanes and the scalar path
+    // -------------------------------------------------------------------------
+    // reference multiply by shift and add, so the expected values do not reuse the * operator
+    function automatic logic [31:0] ref_mul32(input logic [31:0] a, input logic [31:0] b);
+        logic [63:0] acc = 64'd0;
+        logic [63:0] sh  = {32'd0, a};
+        for (int i = 0; i < 32; i++) begin
+            if (b[i]) acc = acc + sh;
+            sh = sh << 1;
+        end
+        return acc[31:0];
+    endfunction
+
+    task automatic test_mul_kernel();
+        $display("\n--- Testing MUL (vector lanes and scalar path) ---");
+        apply_reset(clk, reset);
+        kernel_start = 0;
+
+        // ADDI_S s1, x0, -1   all lanes on
+        // ADDI_V x4, x1, 3    x4 = lane + 3
+        // ADDI_V x5, x1, -7   x5 = lane - 7, negative for lanes 0 to 6
+        // MUL_V  x6, x4, x5   x6 = (lane + 3) * (lane - 7)
+        // SLLI_V x8, x1, 2
+        // SW_V   x6, 0(x8)
+        // ADDI_S s4, x0, 1234
+        // ADDI_S s5, x0, -567
+        // MUL_S  s6, s4, s5   s6 = 1234 * -567
+        // MUL_S  s7, s6, s6   s7 = s6 squared, wraps past 32 bits, uses the result of the multiply before it
+        // SW_S   s6, 256(x0)
+        // SW_S   s7, 260(x0)
+        // HALT
+        preload_instruction(0,  tb_common_pkg::encode_instr("ADDI_S", .rd(1), .rs1(0), .imm(-1)));
+        preload_instruction(4,  tb_common_pkg::encode_instr("ADDI_V", .rd(4), .rs1(1), .imm(3)));
+        preload_instruction(8,  tb_common_pkg::encode_instr("ADDI_V", .rd(5), .rs1(1), .imm(-7)));
+        preload_instruction(12, tb_common_pkg::encode_instr("MUL_V",  .rd(6), .rs1(4), .rs2(5)));
+        preload_instruction(16, tb_common_pkg::encode_instr("SLLI_V", .rd(8), .rs1(1), .imm(2)));
+        preload_instruction(20, tb_common_pkg::encode_instr("SW_V",   .rs1(8), .rs2(6), .imm(0)));
+        preload_instruction(24, tb_common_pkg::encode_instr("ADDI_S", .rd(4), .rs1(0), .imm(1234)));
+        preload_instruction(28, tb_common_pkg::encode_instr("ADDI_S", .rd(5), .rs1(0), .imm(-567)));
+        preload_instruction(32, tb_common_pkg::encode_instr("MUL_S",  .rd(6), .rs1(4), .rs2(5)));
+        preload_instruction(36, tb_common_pkg::encode_instr("MUL_S",  .rd(7), .rs1(6), .rs2(6)));
+        preload_instruction(40, tb_common_pkg::encode_instr("SW_S",   .rs1(0), .rs2(6), .imm(256)));
+        preload_instruction(44, tb_common_pkg::encode_instr("SW_S",   .rs1(0), .rs2(7), .imm(260)));
+        preload_instruction(48, 32'h00000000); // HALT
+
+        kernel_config.num_blocks = 1;
+        kernel_config.num_warps_per_block = 1;
+        kernel_config.base_instr_addr = 0;
+        kernel_config.base_data_addr = 0;
+
+        kernel_start = 1;
+        @(posedge clk);
+        kernel_start = 0;
+
+        while (!kernel_done) @(posedge clk);
+        repeat (10) @(posedge clk);
+        #1;
+
+        compare_bit_simple(1'b1, kernel_done, "Mul_kernel_done");
+
+        for (int lane = 0; lane < 32; lane++)
+            verify_data_word(lane * 4, ref_mul32(lane + 3, lane - 7), $sformatf("MulVector_lane_%0d", lane));
+        verify_data_word(256, ref_mul32(1234, -567), "MulScalar_product");
+        verify_data_word(260, ref_mul32(ref_mul32(1234, -567), ref_mul32(1234, -567)), "MulScalar_dependent_product");
+    endtask
+    // -------------------------------------------------------------------------
     // Main Initial Block
     // -------------------------------------------------------------------------
     initial begin
@@ -901,6 +967,7 @@ module tb_gpu;
         test_saxpy_kernel();
         test_vector_reduction_kernel();
         test_gemm_kernel();
+        test_mul_kernel();
 
         // Phase 3: Launch control (host-driven relaunch semantics)
         test_launch_uses_new_config_after_reset();
