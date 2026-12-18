@@ -103,14 +103,15 @@ module decoder(
     assign DMemEN = (opcode == S_V) || (opcode == S_S) || (opcode == I_LD) || (opcode == I_LD_S);
         
     // 0 add, 1 sub, 2 xor, 3 or, 4 and, 5 lshf R, 6 rshf R, 7 rshf R arith
-    // 8 SLT (and U), 9 LUI, 10 AUIPC
+    // 8 SLT (and U), 9 LUI, 10 MUL (low 32 bits of rs1 * rs2)
     // U-type done with ImmLogic (lshf_12, add + lshf_12) 
     always_comb begin
         ALUK = 0; // default value
         // covers both vector and scalar variants
         if((opcode == R_V) || (opcode == R_S) || (opcode == I_AR_V) || (opcode == I_AR_S)) begin
             case(funct3)
-                0: if(((opcode == R_V) || (opcode == R_S)) && (funct7 == 7'h20)) ALUK = 1; // SUB, else ADD
+                0: if(((opcode == R_V) || (opcode == R_S)) && (funct7 == 7'h20)) ALUK = 1; // SUB
+                   else if(((opcode == R_V) || (opcode == R_S)) && (funct7 == 7'h01)) ALUK = 10; // mul, else add
                 1: ALUK = 5; // SLL
                 2, 3: ALUK = 8; // SLT, SLTU
                 4: ALUK = 2; // XOR

@@ -41,7 +41,7 @@ module alu(
     
     // alu computation (combinational)
     // 0 add, 1 sub, 2 xor, 3 or, 4 and, 5 lshf R, 6 rshf R, 7 rshf R arith
-    // 8 SLT (and U), 9 LUI, 10 AUIPC
+    // 8 SLT (and U), 9 LUI, 10 MUL (low 32 bits of rs1 * rs2)
     // U-type done with ImmLogic (lshf_12, add + lshf_12) 
     always_comb begin
         case(ALUK)
@@ -58,6 +58,7 @@ module alu(
                 else alu_out = ($signed(alu_rs1) < $signed(alu_rs2)) ? 1 : 0;
             end
             9: alu_out = alu_rs2;
+            10: alu_out = alu_rs1 * alu_rs2; // mul, low 32 bits is same for signed and unsigned operands
             default: alu_out = 32'bx;
         endcase
     end    
