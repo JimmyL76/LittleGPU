@@ -89,7 +89,14 @@ $dutMap = @{
     'tb_scalar_regs'                  = @('scalar_regs.sv')
     'tb_mem_controller'               = @('mem_controller.sv')
     'tb_core'                         = @('alu.sv', 'coalescer.sv', 'core.sv', 'decoder.sv', 'dispatcher.sv', 'fetcher.sv', 'lsu.sv', 'mem_controller.sv', 'memory_scoreboard.sv', 'regs.sv', 'scalar_regs.sv')
+    'tb_axil_gpu_ctrl'                = @('axil_gpu_ctrl.sv')
     'tb_gpu'                          = @('alu.sv', 'coalescer.sv', 'core.sv', 'decoder.sv', 'dispatcher.sv', 'fetcher.sv', 'gpu.sv', 'lsu.sv', 'mem_controller.sv', 'memory_scoreboard.sv', 'regs.sv', 'scalar_regs.sv')
+}
+
+# Testbench-side support files compiled just before the testbench itself
+# (relative to Testbenches\). Used for modules that are not a test top.
+$tbExtra = @{
+    'tb_axil_gpu_ctrl' = @('axil_checker.sv')
 }
 
 # --- Discover testbenches (top module name == file base name) ---------------
@@ -126,7 +133,11 @@ function Get-SourceList {
                 Where-Object { $_.FullName -ne $commonPkg } |
                 Select-Object -ExpandProperty FullName
     }
-    return @($commonPkg) + $duts + @($tbCommon, $testMap[$name])
+    $extra = @()
+    if ($tbExtra.ContainsKey($name)) {
+        $extra = $tbExtra[$name] | ForEach-Object { Join-Path $tbDir $_ }
+    }
+    return @($commonPkg) + $duts + @($tbCommon) + $extra + @($testMap[$name])
 }
 
 # --- The work performed for a single test -----------------------------------
